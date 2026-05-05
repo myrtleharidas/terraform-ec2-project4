@@ -39,3 +39,15 @@ variable "hostname" {
   type        = string
   default     = "terraform-webserver"
 }
+
+variable "webserver_ingress_ports" {
+  description = "webserver ingress ports"
+  type        = list(any)
+  default     = ["80", "443", "22"]
+}
+
+variable "enable_elastic_eip" {
+  description = "enable elastic eip"
+  type        = bool
+  default     = true
+}

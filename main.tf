@@ -18,26 +18,6 @@ resource "aws_security_group" "webserver" {
   }
 }
 
-resource "aws_security_group_rule" "webserver_http" {
-
-  type              = "ingress"
-  from_port         = 80
-  to_port           = 80
-  protocol          = "tcp"
-  cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_security_group.webserver.id
-}
-
-resource "aws_security_group_rule" "webserver_https" {
-
-  type              = "ingress"
-  from_port         = 443
-  to_port           = 443
-  protocol          = "tcp"
-  cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_security_group.webserver.id
-}
-
 
 resource "aws_security_group_rule" "webserver_egress" {
 
@@ -49,50 +29,26 @@ resource "aws_security_group_rule" "webserver_egress" {
   security_group_id = aws_security_group.webserver.id
 }
 
-resource "aws_security_group" "remote" {
 
-  name        = "${var.project_name}-${var.project_environment}-remote"
-  description = "${var.project_name}-${var.project_environment}-remote"
+resource "aws_security_group_rule" "webserver_ingress" {
 
-  tags = {
-    Name = "${var.project_name}-${var.project_environment}-remote"
-
-  }
-}
-
-
-resource "aws_security_group_rule" "remote_ssh" {
+  for_each = toset(var.webserver_ingress_ports)
 
   type              = "ingress"
-  from_port         = 22
-  to_port           = 22
+  from_port         = each.value
+  to_port           = each.value
   protocol          = "tcp"
   cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_security_group.remote.id
+  security_group_id = aws_security_group.webserver.id
 }
 
-resource "aws_security_group_rule" "remote_egress" {
-
-  type              = "egress"
-  from_port         = 0
-  to_port           = 0
-  protocol          = "-1"
-  cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_security_group.remote.id
-}
-
-
-resource "aws_eip" "webserver" {
-  instance = aws_instance.webserver.id
-  domain   = "vpc"
-}
 
 resource "aws_instance" "webserver" {
 
   ami                    = var.instance_ami
   instance_type          = var.instance_type
   key_name               = aws_key_pair.auth_key.key_name
-  vpc_security_group_ids = [aws_security_group.webserver.id, aws_security_group.remote.id]
+  vpc_security_group_ids = [aws_security_group.webserver.id]
   user_data              = file("setup.sh")
   tags = {
     "Name" = "${var.project_name}-${var.project_environment}-webserver"
@@ -100,16 +56,34 @@ resource "aws_instance" "webserver" {
 }
 
 
-
-data "aws_route53_zone" "domain" {
-  name         = var.domain_name
-  private_zone = false
+resource "aws_eip" "webserver" {
+  count  = var.enable_elastic_eip ? 1 : 0
+  domain = "vpc"
 }
 
-resource "aws_route53_record" "webserver" {
+resource "aws_eip_association" "webserver" {
+  count = var.enable_elastic_eip ? 1 : 0
+
+  instance_id   = aws_instance.webserver.id
+  allocation_id = aws_eip.webserver[0].id
+}
+
+resource "aws_route53_record" "webserver_eip_enabled" {
+  count = var.enable_elastic_eip ? 1 : 0
+
   zone_id = data.aws_route53_zone.domain.zone_id
   name    = var.hostname
   type    = "A"
-  ttl     = 300
-  records = [ aws_eip.webserver.public_ip ]
+  ttl     = 5
+  records = [aws_eip.webserver[0].public_ip]
+}
+
+resource "aws_route53_record" "webserver_eip_disabled" {
+  count = var.enable_elastic_eip == false ? 1 : 0
+
+  zone_id = data.aws_route53_zone.domain.zone_id
+  name    = var.hostname
+  type    = "A"
+  ttl     = 5
+  records = [aws_instance.webserver.public_ip]
 }
